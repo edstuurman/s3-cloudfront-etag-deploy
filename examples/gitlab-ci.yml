@@ -1,0 +1,43 @@
+# Example GitLab CI/CD pipeline configuration for incremental S3 + CloudFront deployment.
+#
+# Required GitLab CI/CD Variables (Settings -> CI/CD -> Variables):
+#   - AWS_ACCESS_KEY_ID          (or OIDC role assumption via `id_tokens`)
+#   - AWS_SECRET_ACCESS_KEY
+#   - AWS_DEFAULT_REGION         (e.g. us-east-1 or ap-northeast-1)
+#   - S3_BUCKET                  (target S3 bucket name)
+#   - CLOUDFRONT_DISTRIBUTION_ID (CloudFront distribution ID; omit or use --skip-invalidation if unused)
+#
+# Usage options for `s3-deploy.sh`:
+#   1. Vendor the script directly into your repository (e.g. `scripts/s3-deploy.sh`).
+#   2. Add this repo as a git submodule.
+#   3. Download a pinned release tag inside `before_script`:
+#        curl -fsSL "https://raw.githubusercontent.com/edstuurman/s3-cloudfront-etag-deploy/v1.0.0/s3-deploy.sh" -o s3-deploy.sh
+
+stages:
+  - build
+  - deploy
+
+build:
+  stage: build
+  image: node:22-bookworm-slim
+  script:
+    - npm ci
+    - npm run build
+  artifacts:
+    paths:
+      - ./dist/
+    expire_in: 1 day
+
+deploy:s3:
+  stage: deploy
+  image: registry.gitlab.com/gitlab-org/cloud-deploy/aws-base:latest
+  rules:
+    - if: $CI_COMMIT_BRANCH == 'main'
+      when: on_success
+  needs:
+    - job: build
+      artifacts: true
+  variables:
+    GIT_DEPTH: "1"
+  script:
+    - bash ./s3-deploy.sh ./dist

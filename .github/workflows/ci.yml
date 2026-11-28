@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: ShellCheck
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run ShellCheck
+        run: shellcheck s3-deploy.sh tests/test-s3-deploy.sh
+
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Bash syntax
+        run: bash -n s3-deploy.sh tests/test-s3-deploy.sh
+
+      - name: Run test suite
+        run: ./tests/test-s3-deploy.sh
+
+      - name: Verify macOS system Bash 3.2 compatibility
+        if: runner.os == 'macOS'
+        run: /bin/bash tests/test-s3-deploy.sh
