@@ -106,7 +106,57 @@ Use `edstuurman/s3-cloudfront-etag-deploy@v1` alongside `aws-actions/configure-a
 
 </details>
 
-### Option 2: Direct Script / CLI (`s3-deploy.sh`)
+### Option 2: GitLab CI/CD Component Catalog
+
+Use the native GitLab CI/CD Component from the Catalog (`gitlab.com/edstuurman/s3-cloudfront-etag-deploy/deploy@1.2.0`):
+
+```yaml
+stages:
+  - build
+  - deploy
+
+include:
+  - component: gitlab.com/edstuurman/s3-cloudfront-etag-deploy/deploy@1.2.0
+    inputs:
+      stage: deploy
+      bucket: $S3_BUCKET
+      distribution_id: $CLOUDFRONT_DISTRIBUTION_ID
+      dist_dir: ./dist
+
+s3-cloudfront-deploy:
+  needs:
+    - job: build
+      artifacts: true
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+```
+
+<details>
+<summary>All GitLab CI/CD Component Inputs</summary>
+
+| Input | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `job_name` | `string` | `'s3-cloudfront-deploy'` | Name of the generated GitLab CI/CD deployment job. |
+| `stage` | `string` | `'deploy'` | Pipeline stage for the deployment job. |
+| `image` | `string` | `'registry.gitlab.com/gitlab-org/cloud-deploy/aws-base:latest'` | Container image with `aws` CLI, `bash`, `curl`, and standard POSIX/GNU tools. |
+| `bucket` | `string` | `'$S3_BUCKET'` | Target AWS S3 bucket name (defaults to `$S3_BUCKET` CI/CD variable). |
+| `distribution_id` | `string` | `'$CLOUDFRONT_DISTRIBUTION_ID'` | CloudFront distribution ID (defaults to `$CLOUDFRONT_DISTRIBUTION_ID`). |
+| `dist_dir` | `string` | `'./dist'` | Path to the built static site directory to deploy. |
+| `immutable_prefixes` | `string` | `'_astro/,_next/static/,assets/,yt-thumbs/'` | Comma-separated key prefixes treated as content-hashed immutable assets. |
+| `max_invalidation_paths` | `string` | `'25'` | Maximum changed paths before collapsing CloudFront invalidation to `/*`. |
+| `concurrency` | `string` | `'16'` | Maximum parallel `xargs` worker processes for uploads and deletions. |
+| `dry_run` | `boolean` | `false` | Print planned uploads, deletions, and invalidations without modifying AWS. |
+| `no_delete` | `boolean` | `false` | Skip deleting obsolete remote S3 objects missing from `dist_dir`. |
+| `skip_invalidation` | `boolean` | `false` | Skip CloudFront cache invalidation after S3 sync. |
+| `force_mutable` | `boolean` | `false` | Re-upload all mutable files regardless of matching remote ETags. |
+| `force_immutable` | `boolean` | `false` | Re-upload all immutable files regardless of ETags and invalidate `/*`. |
+| `script_ref` | `string` | `'1.2.0'` | Git tag, branch, or commit SHA used to fetch `s3-deploy.sh`. |
+| `script_sha256` | `string` | `'ee1b3a4c82d710d9fb95597bd8ebf42e397380f161176a7755ec6511a1fbad28'` | Expected SHA-256 checksum of `s3-deploy.sh` (set to `''` to skip check for custom refs). |
+| `script_base_url` | `string` | `'https://gitlab.com/edstuurman/s3-cloudfront-etag-deploy/-/raw'` | Base raw URL hosting `s3-deploy.sh` for the selected `script_ref`. |
+
+</details>
+
+### Option 3: Direct Script / CLI (`s3-deploy.sh`)
 
 Download [`s3-deploy.sh`](./s3-deploy.sh) directly into your project or CI runner:
 
@@ -132,7 +182,7 @@ CLOUDFRONT_DISTRIBUTION_ID=E1234567890ABC \
 ./scripts/s3-deploy.sh ./dist
 ```
 
-### Option 3: Run the built-in test suite
+### Option 4: Run the built-in test suite
 
 The repository includes a zero-network mock test suite verifying Bash 3.2+ compatibility, ETag delta planning, multipart skips, 4-tier cache headers, explicit MIME types, directory-index invalidation mapping, dry-run behavior, and deletion safeguards:
 
@@ -206,7 +256,7 @@ Every upload explicitly passes `--content-type` for:
 
 Ready-to-use pipeline templates are included in [`examples/`](./examples):
 
-- **GitLab CI**: [`examples/gitlab-ci.yml`](./examples/gitlab-ci.yml) — Uses `registry.gitlab.com/gitlab-org/cloud-deploy/aws-base:latest` with build artifacts mounted at `./dist/`.
+- **GitLab CI**: [`examples/gitlab-ci.yml`](./examples/gitlab-ci.yml) — Deploys build artifacts at `./dist/` via the native GitLab CI/CD Component (`gitlab.com/edstuurman/s3-cloudfront-etag-deploy/deploy@1.2.0`), with a direct script alternative.
 - **GitHub Actions**: [`examples/github-actions.yml`](./examples/github-actions.yml) — Authenticates to AWS via OIDC (`aws-actions/configure-aws-credentials@v4`) with zero long-lived IAM keys and deploys via `edstuurman/s3-cloudfront-etag-deploy@v1`.
 
 ---

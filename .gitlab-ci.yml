@@ -1,0 +1,65 @@
+stages:
+  - lint
+  - test
+  - release
+
+include:
+  - component: $CI_SERVER_FQDN/$CI_PROJECT_PATH/deploy@$CI_COMMIT_SHA
+    inputs:
+      job_name: component-smoke-test
+      stage: test
+      bucket: example-static-bucket
+      distribution_id: E1234567890ABC
+      dist_dir: ./site-dist
+      dry_run: true
+      script_ref: $CI_COMMIT_SHA
+      script_base_url: "$CI_SERVER_URL/$CI_PROJECT_PATH/-/raw"
+
+shellcheck:
+  stage: lint
+  image: koalaman/shellcheck-alpine:stable
+  script:
+    - shellcheck s3-deploy.sh tests/test-s3-deploy.sh
+
+unit-tests:
+  stage: test
+  image: registry.gitlab.com/gitlab-org/cloud-deploy/aws-base:latest
+  script:
+    - bash -n s3-deploy.sh tests/test-s3-deploy.sh
+    - ./tests/test-s3-deploy.sh
+    - |
+      expected_sha="$(sha256sum s3-deploy.sh | awk '{print $1}')"
+      template_sha="$(awk '/^[[:space:]]*script_sha256:/ { found = 1; next } found && /^[[:space:]]*default:/ { gsub(/["'\'']/, "", $2); print $2; exit }' templates/deploy.yml)"
+      echo "s3-deploy.sh SHA-256: $expected_sha"
+      echo "templates/deploy.yml default script_sha256: $template_sha"
+      test -n "$template_sha" && [ "$expected_sha" = "$template_sha" ]
+
+component-smoke-test:
+  before_script:
+    - |
+      mkdir -p .mock-bin site-dist/_astro
+      cat <<'EOF' > .mock-bin/aws
+      #!/usr/bin/env bash
+      set -euo pipefail
+      if [ "${1:-}" = "s3api" ] && [ "${2:-}" = "list-objects-v2" ]; then
+        printf 'stale.html\t"0123456789abcdef0123456789abcdef"\t42\n'
+        exit 0
+      fi
+      echo "Unexpected aws invocation in dry-run smoke test: $*" >&2
+      exit 1
+      EOF
+      chmod +x .mock-bin/aws
+      export PATH="$(pwd)/.mock-bin:$PATH"
+      printf '<!doctype html><html><body>Hello</body></html>\n' > site-dist/index.html
+      printf 'console.log("ok");\n' > site-dist/_astro/app.abc123.js
+
+create-release:
+  stage: release
+  image: registry.gitlab.com/gitlab-org/release-cli:latest
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^[0-9]+\.[0-9]+\.[0-9]+$/
+  script:
+    - echo "Publishing GitLab CI/CD Component release $CI_COMMIT_TAG"
+  release:
+    tag_name: $CI_COMMIT_TAG
+    description: "Release $CI_COMMIT_TAG of s3-cloudfront-etag-deploy GitLab CI/CD Component"

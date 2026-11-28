@@ -1,0 +1,111 @@
+spec:
+  inputs:
+    job_name:
+      type: string
+      default: 's3-cloudfront-deploy'
+      description: 'Name of the generated GitLab CI/CD deployment job.'
+    stage:
+      type: string
+      default: 'deploy'
+      description: 'Pipeline stage for the deployment job.'
+    image:
+      type: string
+      default: 'registry.gitlab.com/gitlab-org/cloud-deploy/aws-base:latest'
+      description: 'Container image with aws-cli, bash, curl, and standard POSIX/GNU tools.'
+    bucket:
+      type: string
+      default: '$S3_BUCKET'
+      description: 'Target AWS S3 bucket name (defaults to $S3_BUCKET CI/CD variable).'
+    distribution_id:
+      type: string
+      default: '$CLOUDFRONT_DISTRIBUTION_ID'
+      description: 'AWS CloudFront distribution ID for targeted path invalidation (defaults to $CLOUDFRONT_DISTRIBUTION_ID).'
+    dist_dir:
+      type: string
+      default: './dist'
+      description: 'Path to the built static site directory to deploy.'
+    immutable_prefixes:
+      type: string
+      default: '_astro/,_next/static/,assets/,yt-thumbs/'
+      description: 'Comma-separated key prefixes treated as content-hashed immutable assets.'
+    max_invalidation_paths:
+      type: string
+      default: '25'
+      description: 'Maximum changed paths before collapsing CloudFront invalidation to /*.'
+    concurrency:
+      type: string
+      default: '16'
+      description: 'Maximum parallel xargs workers for S3 uploads and deletions.'
+    dry_run:
+      type: boolean
+      default: false
+      description: 'Compute and print the upload/delete/invalidation plan without modifying AWS.'
+    no_delete:
+      type: boolean
+      default: false
+      description: 'Skip deleting obsolete remote S3 objects missing from dist_dir.'
+    skip_invalidation:
+      type: boolean
+      default: false
+      description: 'Upload and delete S3 objects without creating a CloudFront invalidation.'
+    force_mutable:
+      type: boolean
+      default: false
+      description: 'Re-upload all mutable files regardless of matching remote ETags.'
+    force_immutable:
+      type: boolean
+      default: false
+      description: 'Re-upload all immutable files regardless of ETags and invalidate /*.'
+    script_ref:
+      type: string
+      default: '1.2.0'
+      description: 'Git tag, branch, or commit SHA used to fetch s3-deploy.sh.'
+    script_sha256:
+      type: string
+      default: 'ee1b3a4c82d710d9fb95597bd8ebf42e397380f161176a7755ec6511a1fbad28'
+      description: 'Expected SHA-256 checksum of s3-deploy.sh (set to empty string to skip verification when using a custom ref).'
+    script_base_url:
+      type: string
+      default: 'https://gitlab.com/edstuurman/s3-cloudfront-etag-deploy/-/raw'
+      description: 'Base raw URL hosting s3-deploy.sh for the selected script_ref.'
+---
+"$[[ inputs.job_name ]]":
+  stage: "$[[ inputs.stage ]]"
+  image: "$[[ inputs.image ]]"
+  variables:
+    S3_BUCKET: "$[[ inputs.bucket ]]"
+    CLOUDFRONT_DISTRIBUTION_ID: "$[[ inputs.distribution_id ]]"
+    DIST_DIR: "$[[ inputs.dist_dir ]]"
+    IMMUTABLE_PREFIXES: "$[[ inputs.immutable_prefixes ]]"
+    MAX_INVALIDATION_PATHS: "$[[ inputs.max_invalidation_paths ]]"
+    SYNC_PARALLEL_JOBS: "$[[ inputs.concurrency ]]"
+    INPUT_DRY_RUN: "$[[ inputs.dry_run ]]"
+    INPUT_NO_DELETE: "$[[ inputs.no_delete ]]"
+    INPUT_SKIP_INVALIDATION: "$[[ inputs.skip_invalidation ]]"
+    INPUT_FORCE_MUTABLE: "$[[ inputs.force_mutable ]]"
+    INPUT_FORCE_IMMUTABLE: "$[[ inputs.force_immutable ]]"
+    SCRIPT_REF: "$[[ inputs.script_ref ]]"
+    SCRIPT_SHA256: "$[[ inputs.script_sha256 ]]"
+    SCRIPT_BASE_URL: "$[[ inputs.script_base_url ]]"
+  script:
+    - |
+      to_flag() {
+        case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
+          true|1) printf '1\n' ;;
+          *) printf '0\n' ;;
+        esac
+      }
+      DRY_RUN="$(to_flag "${INPUT_DRY_RUN:-}")"
+      NO_DELETE="$(to_flag "${INPUT_NO_DELETE:-}")"
+      SKIP_INVALIDATION="$(to_flag "${INPUT_SKIP_INVALIDATION:-}")"
+      FORCE_MUTABLE_RESYNC="$(to_flag "${INPUT_FORCE_MUTABLE:-}")"
+      FORCE_IMMUTABLE_RESYNC="$(to_flag "${INPUT_FORCE_IMMUTABLE:-}")"
+      export DRY_RUN NO_DELETE SKIP_INVALIDATION FORCE_MUTABLE_RESYNC FORCE_IMMUTABLE_RESYNC
+      TMP_SCRIPT="$(mktemp)"
+      trap 'rm -f "$TMP_SCRIPT"' EXIT
+      curl -fsSL "${SCRIPT_BASE_URL%/}/${SCRIPT_REF}/s3-deploy.sh" -o "$TMP_SCRIPT"
+      if [ -n "${SCRIPT_SHA256:-}" ]; then
+        printf '%s  %s\n' "$SCRIPT_SHA256" "$TMP_SCRIPT" | sha256sum -c -
+      fi
+      chmod +x "$TMP_SCRIPT"
+      bash "$TMP_SCRIPT"

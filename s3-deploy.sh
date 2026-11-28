@@ -4,7 +4,7 @@ set -euo pipefail
 # Incremental MD5/ETag-verified AWS S3 deployment and targeted CloudFront invalidation.
 # Compatible with macOS Bash 3.2+ and Linux Bash 4/5+ using only standard POSIX/BSD/GNU CLI tools.
 
-VERSION="1.1.0"
+VERSION="1.2.0"
 
 usage() {
   printf '%s\n' \
