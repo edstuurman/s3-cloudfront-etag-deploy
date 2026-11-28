@@ -44,7 +44,8 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
 
       - name: Deploy to S3 and invalidate CloudFront
-        env:
-          S3_BUCKET: ${{ vars.S3_BUCKET }}
-          CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
-        run: ./s3-deploy.sh ./dist
+        uses: edstuurman/s3-cloudfront-etag-deploy@v1
+        with:
+          bucket: ${{ vars.S3_BUCKET }}
+          distribution-id: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
+          dist-dir: ./dist

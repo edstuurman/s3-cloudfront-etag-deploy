@@ -1,0 +1,84 @@
+name: 'S3 & CloudFront ETag Deploy'
+description: 'Zero-dependency incremental MD5/ETag-verified AWS S3 deployment with 4-tier caching and smart CloudFront invalidation.'
+author: 'Edouard Stuurman'
+
+branding:
+  icon: 'upload-cloud'
+  color: 'orange'
+
+inputs:
+  bucket:
+    description: 'Target AWS S3 bucket name.'
+    required: true
+  distribution-id:
+    description: 'AWS CloudFront distribution ID for targeted path invalidation (optional if skip-invalidation is true).'
+    required: false
+    default: ''
+  dist-dir:
+    description: 'Path to the built static site directory to deploy.'
+    required: false
+    default: './dist'
+  immutable-prefixes:
+    description: 'Comma-separated key prefixes treated as content-hashed immutable assets.'
+    required: false
+    default: '_astro/,_next/static/,assets/,yt-thumbs/'
+  max-invalidation-paths:
+    description: 'Maximum changed paths before collapsing CloudFront invalidation to /*.'
+    required: false
+    default: '25'
+  concurrency:
+    description: 'Maximum parallel xargs workers for S3 uploads and deletions.'
+    required: false
+    default: '16'
+  dry-run:
+    description: 'Compute and print the upload/delete/invalidation plan without modifying AWS.'
+    required: false
+    default: 'false'
+  no-delete:
+    description: 'Skip deleting obsolete remote S3 objects missing from dist-dir.'
+    required: false
+    default: 'false'
+  skip-invalidation:
+    description: 'Upload and delete S3 objects without creating a CloudFront invalidation.'
+    required: false
+    default: 'false'
+  force-mutable:
+    description: 'Re-upload all mutable files regardless of matching remote ETags.'
+    required: false
+    default: 'false'
+  force-immutable:
+    description: 'Re-upload all immutable files regardless of ETags and invalidate /*.'
+    required: false
+    default: 'false'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Deploy static site to S3 & CloudFront
+      shell: bash
+      env:
+        S3_BUCKET: ${{ inputs.bucket }}
+        CLOUDFRONT_DISTRIBUTION_ID: ${{ inputs.distribution-id }}
+        DIST_DIR: ${{ inputs.dist-dir }}
+        IMMUTABLE_PREFIXES: ${{ inputs.immutable-prefixes }}
+        MAX_INVALIDATION_PATHS: ${{ inputs.max-invalidation-paths }}
+        SYNC_PARALLEL_JOBS: ${{ inputs.concurrency }}
+        INPUT_DRY_RUN: ${{ inputs.dry-run }}
+        INPUT_NO_DELETE: ${{ inputs.no-delete }}
+        INPUT_SKIP_INVALIDATION: ${{ inputs.skip-invalidation }}
+        INPUT_FORCE_MUTABLE: ${{ inputs.force-mutable }}
+        INPUT_FORCE_IMMUTABLE: ${{ inputs.force-immutable }}
+      run: |
+        to_flag() {
+          case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
+            true|1) printf '1\n' ;;
+            *) printf '0\n' ;;
+          esac
+        }
+        DRY_RUN="$(to_flag "${INPUT_DRY_RUN:-}")"
+        NO_DELETE="$(to_flag "${INPUT_NO_DELETE:-}")"
+        SKIP_INVALIDATION="$(to_flag "${INPUT_SKIP_INVALIDATION:-}")"
+        FORCE_MUTABLE_RESYNC="$(to_flag "${INPUT_FORCE_MUTABLE:-}")"
+        FORCE_IMMUTABLE_RESYNC="$(to_flag "${INPUT_FORCE_IMMUTABLE:-}")"
+        export DRY_RUN NO_DELETE SKIP_INVALIDATION FORCE_MUTABLE_RESYNC FORCE_IMMUTABLE_RESYNC
+        exec "${{ github.action_path }}/s3-deploy.sh"

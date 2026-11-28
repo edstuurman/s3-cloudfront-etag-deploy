@@ -68,11 +68,50 @@ Running `aws s3 sync` against a freshly generated static site (`Astro`, `Next.js
 
 ## Quick Start & Installation
 
-### Option 1: Vendor into your project
+### Option 1: GitHub Actions (Marketplace Action)
 
-Copy [`s3-deploy.sh`](./s3-deploy.sh) into your repository (for example `scripts/s3-deploy.sh`) and make it executable:
+Use `edstuurman/s3-cloudfront-etag-deploy@v1` alongside `aws-actions/configure-aws-credentials@v4` with AWS OIDC:
+
+```yaml
+- name: Configure AWS credentials via OIDC
+  uses: aws-actions/configure-aws-credentials@v4
+  with:
+    role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+    aws-region: ${{ vars.AWS_REGION }}
+
+- name: Deploy to S3 and invalidate CloudFront
+  uses: edstuurman/s3-cloudfront-etag-deploy@v1
+  with:
+    bucket: ${{ vars.S3_BUCKET }}
+    distribution-id: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
+    dist-dir: ./dist
+```
+
+<details>
+<summary>All GitHub Action Inputs</summary>
+
+| Input | Default | Description |
+| :--- | :--- | :--- |
+| `bucket` | *(required)* | Target S3 bucket name. |
+| `distribution-id` | `""` | CloudFront distribution ID (optional if `skip-invalidation` is `'true'`). |
+| `dist-dir` | `'./dist'` | Path to the built static site directory to deploy. |
+| `immutable-prefixes` | `'_astro/,_next/static/,assets/,yt-thumbs/'` | Comma-separated key prefixes treated as content-hashed immutable assets. |
+| `max-invalidation-paths` | `'25'` | Maximum changed paths before collapsing invalidation to `/*`. |
+| `concurrency` | `'16'` | Maximum parallel `xargs` worker processes for uploads and deletions. |
+| `dry-run` | `'false'` | Print planned uploads, deletions, and invalidations without modifying AWS. |
+| `no-delete` | `'false'` | Skip deleting obsolete remote S3 objects missing from `dist-dir`. |
+| `skip-invalidation` | `'false'` | Skip CloudFront cache invalidation after S3 sync. |
+| `force-mutable` | `'false'` | Re-upload all mutable files regardless of matching remote ETags. |
+| `force-immutable` | `'false'` | Re-upload all immutable files regardless of ETags and invalidate `/*`. |
+
+</details>
+
+### Option 2: Direct Script / CLI (`s3-deploy.sh`)
+
+Download [`s3-deploy.sh`](./s3-deploy.sh) directly into your project or CI runner:
 
 ```bash
+curl -fsSL https://raw.githubusercontent.com/edstuurman/s3-cloudfront-etag-deploy/v1/s3-deploy.sh -o scripts/s3-deploy.sh
 chmod +x scripts/s3-deploy.sh
 ```
 
@@ -93,7 +132,7 @@ CLOUDFRONT_DISTRIBUTION_ID=E1234567890ABC \
 ./scripts/s3-deploy.sh ./dist
 ```
 
-### Option 2: Run the built-in test suite
+### Option 3: Run the built-in test suite
 
 The repository includes a zero-network mock test suite verifying Bash 3.2+ compatibility, ETag delta planning, multipart skips, 4-tier cache headers, explicit MIME types, directory-index invalidation mapping, dry-run behavior, and deletion safeguards:
 
@@ -168,7 +207,7 @@ Every upload explicitly passes `--content-type` for:
 Ready-to-use pipeline templates are included in [`examples/`](./examples):
 
 - **GitLab CI**: [`examples/gitlab-ci.yml`](./examples/gitlab-ci.yml) — Uses `registry.gitlab.com/gitlab-org/cloud-deploy/aws-base:latest` with build artifacts mounted at `./dist/`.
-- **GitHub Actions**: [`examples/github-actions.yml`](./examples/github-actions.yml) — Authenticates to AWS via OIDC (`aws-actions/configure-aws-credentials@v4`) with zero long-lived IAM keys.
+- **GitHub Actions**: [`examples/github-actions.yml`](./examples/github-actions.yml) — Authenticates to AWS via OIDC (`aws-actions/configure-aws-credentials@v4`) with zero long-lived IAM keys and deploys via `edstuurman/s3-cloudfront-etag-deploy@v1`.
 
 ---
 

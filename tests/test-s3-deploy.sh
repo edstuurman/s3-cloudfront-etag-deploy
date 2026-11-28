@@ -688,7 +688,13 @@ test_error_handling_and_metadata_flags() {
   rc=0
   output="$("$DEPLOY_SCRIPT" --version 2>&1)" || rc=$?
   assert_eq "0" "$rc" "--version exit code" || return 1
-  assert_contains "$output" "s3-deploy.sh 1.0.0" "--version output" || return 1
+  local expected_version
+  expected_version="$(sed -n 's/^VERSION="\([^"]*\)"/\1/p' "$DEPLOY_SCRIPT" | head -n 1)"
+  if [ -z "$expected_version" ]; then
+    FAIL_REASON="failed to parse VERSION from ${DEPLOY_SCRIPT}"
+    return 1
+  fi
+  assert_contains "$output" "s3-deploy.sh ${expected_version}" "--version output" || return 1
 }
 
 run_test() {

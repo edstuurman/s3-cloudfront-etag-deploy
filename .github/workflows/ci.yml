@@ -44,3 +44,38 @@ jobs:
       - name: Verify macOS system Bash 3.2 compatibility
         if: runner.os == 'macOS'
         run: /bin/bash tests/test-s3-deploy.sh
+
+  action-smoke:
+    name: Composite Action Smoke Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup mock AWS CLI and sample site-dist
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/mock-bin" site-dist/_astro
+          cat <<'EOF' > "$RUNNER_TEMP/mock-bin/aws"
+          #!/usr/bin/env bash
+          set -euo pipefail
+          if [ "${1:-}" = "s3api" ] && [ "${2:-}" = "list-objects-v2" ]; then
+            printf 'stale.html\t"0123456789abcdef0123456789abcdef"\t42\n'
+            exit 0
+          fi
+          echo "Unexpected aws invocation in dry-run smoke test: $*" >&2
+          exit 1
+          EOF
+          chmod +x "$RUNNER_TEMP/mock-bin/aws"
+          echo "$RUNNER_TEMP/mock-bin" >> "$GITHUB_PATH"
+          printf '<!doctype html><html><body>Hello</body></html>\n' > site-dist/index.html
+          printf 'console.log("ok");\n' > site-dist/_astro/app.abc123.js
+
+      - name: Run local composite action in dry-run mode
+        uses: ./
+        with:
+          bucket: example-static-bucket
+          distribution-id: E1234567890ABC
+          dist-dir: ./site-dist
+          dry-run: 'true'
