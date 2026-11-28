@@ -454,14 +454,15 @@ EOF
   fi
 
   if [ -s "$DELETE_FILE" ]; then
+    IFS= read -r -d '' DELETE_WORKER <<'EOF' || true
+set -euo pipefail
+key="$1"
+bucket="$2"
+aws s3 rm "s3://${bucket}/${key}" --only-show-errors
+echo "  [deleted]  ${key}"
+EOF
     echo "==> Deleting obsolete objects in parallel (concurrency: ${PARALLEL_JOBS})..."
-    xargs -0 -n 1 -P "$PARALLEL_JOBS" -I {} bash -c '
-      set -euo pipefail
-      key="$1"
-      bucket="$2"
-      aws s3 rm "s3://${bucket}/${key}" --only-show-errors
-      echo "  [deleted]  ${key}"
-    ' _ {} "$BUCKET" < "$DELETE_FILE"
+    xargs -0 -n 1 -P "$PARALLEL_JOBS" -I {} bash -c "$DELETE_WORKER" _ {} "$BUCKET" < "$DELETE_FILE"
   fi
 fi
 

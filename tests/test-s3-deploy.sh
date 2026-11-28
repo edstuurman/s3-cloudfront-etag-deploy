@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2329  # Test functions and cleanup are invoked indirectly via run_test/trap
 set -euo pipefail
 
 # Self-contained mock-AWS test suite for s3-deploy.sh.
